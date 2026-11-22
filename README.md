@@ -28,7 +28,6 @@ Tek dosya, hiçbir bağımlılık yok:
 - `index.html`'i doğrudan tarayıcında aç, **ya da**
 - Bu repoyu Vercel / Netlify / GitHub Pages gibi herhangi bir statik barındırmaya yükle — ekstra ayar gerekmez.
 
-Aynı kod tabanı; claude.ai'de Artifact olarak açıldığında kendi altyapısını, başka her yerde ise ücretsiz P2P sinyalleşmeyi otomatik kullanır.
 
 ## 🔒 Gizlilik
 

@@ -5,8 +5,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Caveat:wght@600&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" id="favicon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" id="favicon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" id="themeColorMeta" content="#08080b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1367,7 +1367,9 @@ function setDeckSrc(deck, url) {
   deck._curUrl = url; deck._triedData = false; deck._counted = false;
   deck.src = url;
 }
+let xfadeGen = 0;
 function cancelCrossfade() {
+  xfadeGen++;
   if (!xfadeActive && !xfadePreparing) return;
   xfadeActive = false; xfadePreparing = false;
   cancelAnimationFrame(xfadeRaf);
@@ -1390,9 +1392,25 @@ async function loadCurrent(autoplay) {
   if (autoplay) { try { await aud.play(); } catch (e) {} }
 }
 function skipBad() { if (++badRun > 5 || S.queue.length < 2) { badRun = 0; aud.pause(); return; } next(true); }
+/* Bazı tarayıcılar (özellikle iOS Safari), bir ses öğesinde hiç doğrudan kullanıcı
+   dokunuşuyla play() çağrılmadıysa, o öğede SONRADAN programatik play()'i (bizim
+   crossfade'in arka planda yaptığı gibi) sessizce reddedebiliyor — "bazen crossfade'de
+   sıradaki şarkı çalmıyor" şikayetinin asıl nedeni bu. Çözüm: kullanıcı ilk kez çalmaya
+   bastığı anda, aynı dokunuşun içinde HER İKİ kanalı da bir kere "kilidini açarak" kalıcı
+   olarak hazırlıyoruz. */
+let decksUnlocked = false;
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAAAAV0FWRWZtdCAQAAAAAQABAEANAACAWgAAAAEACAhkYXRhAAAAAA==';
+function unlockBothDecks() {
+  if (decksUnlocked) return; decksUnlocked = true;
+  for (const d of [audA, audB]) {
+    if (d.src) continue;
+    d.src = SILENT_WAV;
+    d.play().then(() => { d.pause(); d.removeAttribute('src'); d.load(); }).catch(() => { try { d.removeAttribute('src'); } catch (e) {} });
+  }
+}
 function toggle() {
   if (!curTrack()) { if (S.tracks.size) createShuffle(); return; }
-  if (aud.paused) aud.play().catch(() => {}); else aud.pause();
+  if (aud.paused) { unlockBothDecks(); aud.play().catch(() => {}); } else aud.pause();
 }
 function reshuffleLoop() {
   const items = S.queue.map(i => S.tracks.get(i)).filter(Boolean), last = curId();
@@ -1429,27 +1447,33 @@ async function maybeStartCrossfade() {
   if (!isFinite(d) || d <= 0 || d - aud.currentTime > XFADE_SEC) return;
   const nxt = peekNext(); if (!nxt) return;
   xfadePreparing = true;
+  const gen = xfadeGen;
   const blob = await getFile(nxt.id);
-  xfadePreparing = false;
-  if (!blob || xfadeActive || aud.paused) return;
+  if (gen !== xfadeGen || !blob || aud.paused) { xfadePreparing = false; return; }
   const remain = Math.max(0.05, aud.duration - aud.currentTime);
-  beginCrossfade(nxt, blob, Math.min(remain, XFADE_SEC));
+  await beginCrossfade(nxt, blob, Math.min(remain, XFADE_SEC), gen);
+  xfadePreparing = false;
 }
-function beginCrossfade(nxt, blob, dur) {
+/* Sıradaki şarkıyı arka planda ÖNCE gerçekten çalmayı dener; tarayıcı bu playback'i
+   reddederse (otomatik oynatma kısıtlaması, geç yükleme vb.) hiçbir şeyi değiştirmeden
+   vazgeçilir — mevcut şarkı normal akışında devam eder ve sonunda düz bir geçişle ilerler.
+   Böylece "crossfade başladı ama sıradaki şarkı hiç çalmadı" durumu yaşanmaz. */
+async function beginCrossfade(nxt, blob, dur, gen) {
   const outgoing = aud, incoming = audOther;
   setDeckSrc(incoming, URL.createObjectURL(blob));
   incoming.volume = 0;
-  incoming.play().catch(() => {});
+  try { await incoming.play(); } catch (e) { try { incoming.pause(); } catch (e2) {} return; }
+  if (gen !== xfadeGen || outgoing.paused) { try { incoming.pause(); } catch (e2) {} return; }
   xfadeActive = true;
   S.qi = nxt.qi;
   aud = incoming; audOther = outgoing;
   syncTrack(curTrack()); syncAll();
   const start = performance.now(), outStart = outgoing.volume;
   const tick = now => {
-    if (!xfadeActive) return;
-    const frac = Math.min(1, (now - start) / (dur * 1000));
-    outgoing.volume = outStart * (1 - frac);
-    incoming.volume = masterVol * frac;
+    if (gen !== xfadeGen || !xfadeActive) return;
+    const frac = Math.max(0, Math.min(1, (now - start) / (dur * 1000)));
+    outgoing.volume = Math.max(0, Math.min(1, outStart * (1 - frac)));
+    incoming.volume = Math.max(0, Math.min(1, masterVol * frac));
     if (frac < 1) { xfadeRaf = requestAnimationFrame(tick); }
     else { xfadeActive = false; try { outgoing.pause(); outgoing.currentTime = 0; } catch (e) {} }
   };

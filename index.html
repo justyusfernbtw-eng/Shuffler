@@ -4,14 +4,29 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Caveat:wght@600&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" id="favicon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-180.png">
-<meta name="theme-color" id="themeColorMeta" content="#08080b">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Shuffler">
+<script>
+/* Bazı tarayıcılar (ör. Vercel'deki düz statik dağıtımda Edge/Chrome), <head> kapandıktan
+   sonra body içine yazılmış <link rel="icon">/<link rel="manifest">/<link rel="apple-touch-icon">
+   gibi etiketleri sessizce yok sayabiliyor — claude.ai'nin önizlemesi bunlara daha toleranslı.
+   Bu yüzden bu etiketleri gerçek <head>'e JS ile taşıyarak her ortamda garantiye alıyoruz. */
+(function () {
+  var h = document.head;
+  function tag(name, attrs) {
+    var el = document.createElement(name);
+    for (var k in attrs) el.setAttribute(k, attrs[k]);
+    h.appendChild(el);
+    return el;
+  }
+  tag('link', { rel: 'manifest', href: 'manifest.webmanifest' });
+  tag('link', { rel: 'icon', id: 'favicon', href: 'icon-192.png' });
+  tag('link', { rel: 'apple-touch-icon', href: 'icon-180.png' });
+  tag('meta', { name: 'theme-color', id: 'themeColorMeta', content: '#08080b' });
+  tag('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
+  tag('meta', { name: 'mobile-web-app-capable', content: 'yes' });
+  tag('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' });
+  tag('meta', { name: 'apple-mobile-web-app-title', content: 'Shuffler' });
+})();
+</script>
 <style>
 /* Düzen: solda cam kenar çubuğu, üstte arama, ortada kayan içerik, altta yüzen oynatıcı.
    Tam ekran oynatıcıda kaset solda, sıradaki şarkılar sağda. Renkler çalan şarkının kapağından gelir. */

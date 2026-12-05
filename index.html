@@ -1,13 +1,17 @@
-<!doctype html>
-<html lang="tr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Shuffler</title>
-<style>[hidden]:not([hidden=until-found i]){display:none!important}body{margin:0;background:#000}</style>
+<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Caveat:wght@600&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" id="favicon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" id="themeColorMeta" content="#08080b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shuffler">
 <style>
 /* Düzen: solda cam kenar çubuğu, üstte arama, ortada kayan içerik, altta yüzen oynatıcı.
    Tam ekran oynatıcıda kaset solda, sıradaki şarkılar sağda. Renkler çalan şarkının kapağından gelir. */
@@ -143,6 +147,9 @@ input{font:inherit;color:inherit}
 .dz h1{font:700 clamp(34px,6vw,58px)/.95 var(--f-display);letter-spacing:-.045em;text-wrap:balance}
 .dz p{color:var(--muted);max-width:46ch;text-wrap:pretty}
 .btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px}
+.vernote{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:18px;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);max-width:46ch}
+.vernote .vb{font:500 11px var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.vernote p{margin:0;color:var(--faint);font-size:12.5px;line-height:1.5}
 
 /* Listeler */
 .ph{display:flex;align-items:center;gap:16px;margin:10px 4px 14px;flex-wrap:wrap}
@@ -344,8 +351,6 @@ body.has-bar .selbar,body.has-bar .toast{bottom:calc(env(safe-area-inset-bottom,
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 </style>
-</head>
-<body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
@@ -515,8 +520,11 @@ body.has-bar .selbar,body.has-bar .toast{bottom:calc(env(safe-area-inset-bottom,
 <input type="file" id="fileIn" accept="audio/*,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wav" multiple hidden>
 <input type="file" id="dirIn" webkitdirectory multiple hidden>
 <audio id="aud" preload="auto"></audio>
+<audio id="aud2" preload="auto"></audio>
 
 <script>
+const APP_VERSION = '26.9';
+const APP_NOTES = 'Bu sürümde: şarkılar arasında kesintisiz geçiş (crossfade) ve telefona gerçek bir uygulama gibi kurulabilme (ana ekrana ekle, çevrimdışı çalışma).';
 /* Shuffler karıştırma motoru.
    Dengeli: aynı sanatçı/albüm şarkıları sıra boyunca eşit aralıklarla dağıtılır, rastgele faz ve sapma eklenir.
    Keşif: dengeli dağıtım + az dinlenen ve uzun süredir açılmayanlar öne kayar.
@@ -814,7 +822,12 @@ try {
   const r = localStorage.getItem('shuffler.repeat'); if (['off', 'all', 'one'].includes(r)) S.repeat = r;
 } catch (e) {}
 const covers = new Map(), coverUrls = new Map(), fileMem = new Map(), palCache = new Map();
-const aud = $('#aud');
+/* İki kanallı oynatma: biri her an "ön planda" (aud), öbürü bir sonraki şarkı için
+   sessizce hazırlanıp crossfade ile devreye giriyor (audOther). `aud` değişkeni her zaman
+   o an duyulan/kontrol edilen kanalı gösterir; geri kalan kod (toggle/seek/ses vb.)
+   hep `aud` üzerinden çalıştığı için değişmiyor. */
+const audA = $('#aud'), audB = $('#aud2');
+let aud = audA, audOther = audB;
 const list = id => S.lists.find(l => l.id === id);
 const curId = () => S.queue[S.qi];
 const curTrack = () => S.tracks.get(curId());
@@ -1021,9 +1034,27 @@ function palette(t) {
 }
 function applyPalette(p) {
   const st = document.documentElement.style, s = Math.max(32, Math.min(86, p.s));
-  st.setProperty('--accent', `hsl(${p.h} ${s}% 68%)`);
+  const accent = `hsl(${p.h} ${s}% 68%)`;
+  st.setProperty('--accent', accent);
   st.setProperty('--c1', `hsl(${p.h} ${Math.min(70, s)}% 30%)`);
   st.setProperty('--c2', `hsl(${(p.h + 38) % 360} ${Math.min(60, s)}% 22%)`);
+  updateDynamicIcon(accent);
+}
+/* Sekme ikonu (favicon) ve PWA renk şeridini (theme-color) çalan şarkının rengine göre
+   anlık günceller — elle bir "değiştir" tuşu yok, her parça değiştiğinde kendiliğinden olur.
+   (Telefona kurulmuş gerçek ana ekran ikonu işletim sistemi tarafından kurulumda sabitlenir;
+   canlı güncellenen kısım sekme ikonu ve uygulamanın üst/renk şeridi.) */
+function updateDynamicIcon(accentColor) {
+  try {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+      + '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+      + '<stop offset="0" stop-color="' + accentColor + '"/><stop offset="1" stop-color="#1a1a21"/></linearGradient></defs>'
+      + '<rect width="64" height="64" rx="14" fill="url(#g)"/>'
+      + '<g transform="translate(14 14) scale(1.5)" fill="none" stroke="#0b0b0e" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">'
+      + '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></g></svg>';
+    const link = document.getElementById('favicon'); if (link) link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    const tc = document.getElementById('themeColorMeta'); if (tc) tc.setAttribute('content', accentColor);
+  } catch (e) {}
 }
 
 /* ---------- bildirim ---------- */
@@ -1124,6 +1155,7 @@ function vEmpty() {
     <h1>Şarkılarını bırak</h1>
     <p>Dosyaları buraya sürükle ya da seç. MP3, M4A, FLAC, OGG ve WAV açılır. Şarkılar yalnızca bu tarayıcıda saklanır.</p>
     <div class="btns"><button class="btn main" data-act="pick"><svg class="ic"><use href="#i-plus"/></svg>Dosya seç</button><button class="btn" data-act="pickdir"><svg class="ic"><use href="#i-folder"/></svg>Klasör seç</button><button class="btn" data-act="receive"><svg class="ic"><use href="#i-scan"/></svg>ShuffleShare ile şarkı al</button></div>
+    <div class="vernote"><span class="vb">Shuffler ${esc(APP_VERSION)}</span><p>${esc(APP_NOTES)}</p></div>
   </div></div>`;
 }
 function vHome() {
@@ -1232,7 +1264,7 @@ function removeTracks(ids) {
     keep(DB.del('tracks', id)); keep(DB.del('files', id)); keep(DB.del('covers', id));
   }
   for (const L of S.lists) { const n = L.trackIds.length; L.trackIds = L.trackIds.filter(i => !ids.includes(i)); if (L.trackIds.length !== n) saveList(L); }
-  if (hitCur) { aud.pause(); aud.removeAttribute('src'); S.queue = []; S.qi = -1; S.playing = false; }
+  if (hitCur) { cancelCrossfade(); aud.pause(); aud.removeAttribute('src'); S.queue = []; S.qi = -1; S.playing = false; }
   else if (S.queue.length) { S.queue = S.queue.filter(i => !ids.includes(i)); S.qi = Math.max(0, S.queue.indexOf(cur)); }
   render(); syncAll();
 }
@@ -1318,26 +1350,43 @@ function commitRename(h, keepNew) {
 }
 
 /* ---------- oynatma ---------- */
-let loadTok = 0, curUrl = null, triedData = false, counted = false, badRun = 0, seeking = false, raf = 0, lastPalId = null;
+/* Çift kanallı crossfade: bitişe XFADE_SEC kala sıradaki şarkı arka planda (audOther)
+   sessizce başlar, biri kısılırken öbürü yükselir — aradaki boşluk tamamen kalkar. */
+const XFADE_SEC = 6;
+let loadTok = 0, badRun = 0, seeking = false, raf = 0, lastPalId = null;
+let masterVol = 0.8;
+let xfadeActive = false, xfadePreparing = false, xfadeRaf = 0;
+for (const d of [audA, audB]) { d._curUrl = null; d._triedData = false; d._counted = false; }
 async function getFile(id) {
   if (fileMem.has(id)) return fileMem.get(id);
   try { const r = await DB.get('files', id); if (r && r.blob) { fileMem.set(id, r.blob); return r.blob; } } catch (e) {}
   return null;
 }
+function setDeckSrc(deck, url) {
+  if (deck._curUrl) URL.revokeObjectURL(deck._curUrl);
+  deck._curUrl = url; deck._triedData = false; deck._counted = false;
+  deck.src = url;
+}
+function cancelCrossfade() {
+  if (!xfadeActive && !xfadePreparing) return;
+  xfadeActive = false; xfadePreparing = false;
+  cancelAnimationFrame(xfadeRaf);
+  try { audOther.pause(); } catch (e) {}
+}
 function playQueue(ids, i, listId) {
+  cancelCrossfade();
   S.queue = ids.slice(); S.qi = i; S.srcList = listId || null;
   loadCurrent(true);
 }
 async function loadCurrent(autoplay) {
   const t = curTrack(); if (!t) return;
-  const tok = ++loadTok; counted = false;
+  const tok = ++loadTok;
   syncTrack(t); syncAll();
   const blob = await getFile(t.id);
   if (tok !== loadTok) return;
   if (!blob) { toast('Bu şarkının dosyası bulunamadı.'); return skipBad(); }
-  if (curUrl) URL.revokeObjectURL(curUrl);
-  curUrl = URL.createObjectURL(blob); triedData = false;
-  aud.src = curUrl;
+  setDeckSrc(aud, URL.createObjectURL(blob));
+  aud.volume = masterVol;
   if (autoplay) { try { await aud.play(); } catch (e) {} }
 }
 function skipBad() { if (++badRun > 5 || S.queue.length < 2) { badRun = 0; aud.pause(); return; } next(true); }
@@ -1351,48 +1400,104 @@ function reshuffleLoop() {
   if (items.length > 1 && S.srcList) S.queue = Engine.shuffle(items, { mode, avoid: last }).map(t => t.id);
 }
 function next(auto) {
+  cancelCrossfade();
   if (!S.queue.length) return;
   if (S.qi < S.queue.length - 1) { S.qi++; return loadCurrent(true); }
   if (S.repeat === 'all') { reshuffleLoop(); S.qi = 0; return loadCurrent(true); }
   if (auto) { aud.pause(); aud.currentTime = 0; S.qi = 0; loadCurrent(false); }
 }
 function prev() {
+  cancelCrossfade();
   if (!S.queue.length) return;
   if (aud.currentTime > 3 || S.qi === 0) { aud.currentTime = 0; return; }
   S.qi--; loadCurrent(true);
 }
-function jump(q) { if (q >= 0 && q < S.queue.length) { S.qi = q; loadCurrent(true); } }
+function jump(q) { if (q >= 0 && q < S.queue.length) { cancelCrossfade(); S.qi = q; loadCurrent(true); } }
 function cycleRepeat() {
   S.repeat = S.repeat === 'off' ? 'all' : S.repeat === 'all' ? 'one' : 'off';
   try { localStorage.setItem('shuffler.repeat', S.repeat); } catch (e) {}
   syncRepeat();
 }
-aud.addEventListener('play', () => { S.playing = true; badRun = 0; syncPlayState(); loop(); });
-aud.addEventListener('pause', () => { S.playing = false; syncPlayState(); paint(); });
-aud.addEventListener('ended', () => { if (S.repeat === 'one') { aud.currentTime = 0; aud.play().catch(() => {}); } else next(true); });
-aud.addEventListener('loadedmetadata', () => {
+function peekNext() {
+  if (S.qi < S.queue.length - 1) return { qi: S.qi + 1, id: S.queue[S.qi + 1] };
+  if (S.repeat === 'all' && S.queue.length > 1) { reshuffleLoop(); return { qi: 0, id: S.queue[0] }; }
+  return null;
+}
+async function maybeStartCrossfade() {
+  if (xfadeActive || xfadePreparing || seeking || S.repeat === 'one') return;
+  const d = aud.duration;
+  if (!isFinite(d) || d <= 0 || d - aud.currentTime > XFADE_SEC) return;
+  const nxt = peekNext(); if (!nxt) return;
+  xfadePreparing = true;
+  const blob = await getFile(nxt.id);
+  xfadePreparing = false;
+  if (!blob || xfadeActive || aud.paused) return;
+  const remain = Math.max(0.05, aud.duration - aud.currentTime);
+  beginCrossfade(nxt, blob, Math.min(remain, XFADE_SEC));
+}
+function beginCrossfade(nxt, blob, dur) {
+  const outgoing = aud, incoming = audOther;
+  setDeckSrc(incoming, URL.createObjectURL(blob));
+  incoming.volume = 0;
+  incoming.play().catch(() => {});
+  xfadeActive = true;
+  S.qi = nxt.qi;
+  aud = incoming; audOther = outgoing;
+  syncTrack(curTrack()); syncAll();
+  const start = performance.now(), outStart = outgoing.volume;
+  const tick = now => {
+    if (!xfadeActive) return;
+    const frac = Math.min(1, (now - start) / (dur * 1000));
+    outgoing.volume = outStart * (1 - frac);
+    incoming.volume = masterVol * frac;
+    if (frac < 1) { xfadeRaf = requestAnimationFrame(tick); }
+    else { xfadeActive = false; try { outgoing.pause(); outgoing.currentTime = 0; } catch (e) {} }
+  };
+  xfadeRaf = requestAnimationFrame(tick);
+}
+function onAudPlay(e) { if (e.target !== aud) return; S.playing = true; badRun = 0; syncPlayState(); loop(); }
+function onAudPause(e) { if (e.target !== aud) return; cancelCrossfade(); S.playing = false; syncPlayState(); paint(); }
+function onAudEnded(e) {
+  if (e.target !== aud) return;
+  if (S.repeat === 'one') { aud.currentTime = 0; aud.play().catch(() => {}); } else next(true);
+}
+function onAudLoadedMeta(e) {
+  if (e.target !== aud) return;
   const t = curTrack(); if (!t || !isFinite(aud.duration)) return;
   if (Math.abs((t.duration || 0) - aud.duration) > 1) {
     t.duration = aud.duration; saveTrack(t);
-    $$(`.row[data-id="${t.id}"] .tm`).forEach(e => { e.textContent = fmt(t.duration); });
+    $$(`.row[data-id="${t.id}"] .tm`).forEach(e2 => { e2.textContent = fmt(t.duration); });
   }
   paint();
-});
-aud.addEventListener('timeupdate', () => {
-  const t = curTrack(); if (!t || counted) return;
-  if (aud.currentTime > Math.min(30, (aud.duration || 60) * 0.5)) { counted = true; t.plays = (t.plays || 0) + 1; t.last = Date.now(); saveTrack(t); }
-});
-aud.addEventListener('error', async () => {
+}
+function onAudTimeupdate(e) {
+  if (e.target !== aud) return;
+  const t = curTrack();
+  if (t && !aud._counted && aud.currentTime > Math.min(30, (aud.duration || 60) * 0.5)) {
+    aud._counted = true; t.plays = (t.plays || 0) + 1; t.last = Date.now(); saveTrack(t);
+  }
+  maybeStartCrossfade();
+}
+async function onAudError(e) {
+  if (e.target !== aud) return;
   const t = curTrack(); if (!t || !aud.getAttribute('src')) return;
-  if (!triedData) {
-    triedData = true;
+  if (!aud._triedData) {
+    aud._triedData = true;
     const blob = await getFile(t.id); if (!blob) return skipBad();
     const fr = new FileReader();
     fr.onload = () => { aud.src = fr.result; aud.play().catch(() => {}); };
     fr.onerror = () => { toast('Bu dosya çalınamadı.'); skipBad(); };
     fr.readAsDataURL(blob);
   } else { toast('Bu dosya çalınamadı.'); skipBad(); }
-});
+}
+for (const d of [audA, audB]) {
+  d.addEventListener('play', onAudPlay);
+  d.addEventListener('pause', onAudPause);
+  d.addEventListener('ended', onAudEnded);
+  d.addEventListener('loadedmetadata', onAudLoadedMeta);
+  d.addEventListener('timeupdate', onAudTimeupdate);
+  d.addEventListener('error', onAudError);
+}
 
 /* ---------- oynatıcı arayüzü ---------- */
 const barRng = $('#barRng'), npRng = $('#npRng'), vol = $('#vol');
@@ -1477,7 +1582,7 @@ function seekTo(r) {
   setRange(barRng, p); setRange(npRng, p);
 }
 vol.addEventListener('input', () => {
-  aud.volume = vol.value / 100; vol.style.setProperty('--p', vol.value + '%');
+  masterVol = vol.value / 100; aud.volume = masterVol; vol.style.setProperty('--p', vol.value + '%');
   try { localStorage.setItem('shuffler.vol', vol.value); } catch (e) {}
 });
 if ('mediaSession' in navigator) {
@@ -1518,22 +1623,6 @@ async function roomCap() {
     return await c.use('room');
   } catch (e) { return null; }
 }
-/* claude.ai dışında (kendi sitende, dosya olarak açıldığında vb.) 'room' özelliği yok.
-   Bu durumda kendi sunucumuza hiç ihtiyaç duymadan, ücretsiz genel bir aracı sunucu
-   üzerinden (PeerJS bulut sunucusu) tarayıcıdan tarayıcıya doğrudan bağlantı kurulur. */
-let shPeer = null;
-function loadPeerJs() {
-  if (window.Peer) return Promise.resolve(window.Peer);
-  if (loadPeerJs._p) return loadPeerJs._p;
-  loadPeerJs._p = new Promise((res, rej) => {
-    const s = document.createElement('script');
-    s.src = 'https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js';
-    s.onload = () => (window.Peer ? res(window.Peer) : rej(new Error('peerjs yok')));
-    s.onerror = () => rej(new Error('peerjs yüklenemedi'));
-    document.head.appendChild(s);
-  });
-  return loadPeerJs._p;
-}
 function waitIce(pc) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise(res => {
@@ -1558,7 +1647,6 @@ function shareClose() {
   $('#shov').classList.remove('open'); $('#shov').setAttribute('aria-hidden', 'true');
   if (shCleanup) { try { shCleanup(); } catch (e) {} shCleanup = null; }
   if (shPc) { try { shPc.close(); } catch (e) {} shPc = null; }
-  if (shPeer) { try { shPeer.destroy(); } catch (e) {} shPeer = null; }
 }
 function shovPhase(phase, data = {}) {
   const body = $('#shovBody'); if (!body) return;
@@ -1670,12 +1758,11 @@ function shWireReceiver(dc) {
 function shWireChannel(dc, role, L) {
   dc.binaryType = 'arraybuffer';
   if (role === 'host') dc.bufferedAmountLowThreshold = SH_THRESH;
-  const onOpen = () => {
+  dc.onopen = () => {
     if (shAborted) return;
     shovPhase('merge');
     setTimeout(() => { if (shAborted) return; if (role === 'host') shSendPlaylist(dc, L); }, 1050);
   };
-  if (dc.readyState === 'open') onOpen(); else dc.onopen = onOpen;
   if (role === 'guest') shWireReceiver(dc);
 }
 async function startHostShare(L) {
@@ -1683,11 +1770,8 @@ async function startHostShare(L) {
   const code = genCode();
   shovPhase('host-code', { code });
   const cap = await roomCap();
-  if (shAborted) return;
-  if (cap) hostShareViaRoom(L, code, cap);
-  else hostShareViaPeer(L, code);
-}
-function hostShareViaRoom(L, code, room) {
+  if (!cap) { shovPhase('error', { msg: 'ShufflerShare şu an bu cihazda kullanılamıyor.' }); return; }
+  let room; try { room = await cap.join('share-' + code); } catch (e) { shovPhase('error', { msg: 'Oda açılamadı, tekrar dene.' }); return; }
   try { room.presence({ role: 'host', phase: 'waiting' }); } catch (e) {}
   let started = false;
   const offPeers = room.onPeers(async peers => {
@@ -1712,36 +1796,12 @@ function hostShareViaRoom(L, code, room) {
   });
   shCleanup = () => { try { offPeers && offPeers(); } catch (e) {} try { room.leave(); } catch (e) {} };
 }
-async function hostShareViaPeer(L, code) {
-  let Peer;
-  try { Peer = await loadPeerJs(); } catch (e) { shovPhase('error', { msg: 'ShufflerShare şu an bu cihazda kullanılamıyor.' }); return; }
-  if (shAborted) return;
-  const peer = new Peer('shfh-' + code, { config: ICE, debug: 0 });
-  shPeer = peer;
-  let gotConn = false;
-  peer.on('connection', conn => {
-    if (shAborted || gotConn) return;
-    gotConn = true;
-    shovPhase('merge-wait');
-    conn.on('open', () => { if (!shAborted) shWireChannel(conn.dataChannel, 'host', L); });
-    conn.on('error', () => { if (!shAborted) shovPhase('error', { msg: 'Bağlantı kurulamadı.' }); });
-  });
-  peer.on('error', err => {
-    if (shAborted) return;
-    const msg = err && err.type === 'unavailable-id' ? 'Kod çakıştı, tekrar dene.' : 'ShufflerShare şu an bu cihazda kullanılamıyor.';
-    shovPhase('error', { msg });
-  });
-  shCleanup = () => { try { peer.destroy(); } catch (e) {} shPeer = null; };
-}
 async function startGuestShare(code) {
   shAborted = false;
   shovPhase('wait');
   const cap = await roomCap();
-  if (shAborted) return;
-  if (cap) guestShareViaRoom(code, cap);
-  else guestShareViaPeer(code);
-}
-function guestShareViaRoom(code, room) {
+  if (!cap) { shovPhase('error', { msg: 'ShufflerShare şu an bu cihazda kullanılamıyor.' }); return; }
+  let room; try { room = await cap.join('share-' + code); } catch (e) { shovPhase('error', { msg: 'Kod geçersiz ya da oda bulunamadı.' }); return; }
   try { room.presence({ role: 'guest', phase: 'waiting' }); } catch (e) {}
   let answered = false;
   const offPeers = room.onPeers(async peers => {
@@ -1760,35 +1820,6 @@ function guestShareViaRoom(code, room) {
     } catch (e) { shovPhase('error', { msg: 'Bağlantı kurulamadı.' }); }
   });
   shCleanup = () => { try { offPeers && offPeers(); } catch (e) {} try { room.leave(); } catch (e) {} };
-}
-async function guestShareViaPeer(code) {
-  let Peer;
-  try { Peer = await loadPeerJs(); } catch (e) { shovPhase('error', { msg: 'ShufflerShare şu an bu cihazda kullanılamıyor.' }); return; }
-  if (shAborted) return;
-  const peer = new Peer({ config: ICE, debug: 0 });
-  shPeer = peer;
-  let wired = false;
-  peer.on('open', () => {
-    if (shAborted) return;
-    const conn = peer.connect('shfh-' + code, { reliable: true });
-    shovPhase('merge-wait');
-    conn.on('open', () => {
-      if (shAborted || wired) return;
-      wired = true;
-      shWireChannel(conn.dataChannel, 'guest', null);
-    });
-    conn.on('error', err => {
-      if (shAborted) return;
-      const msg = err && err.type === 'peer-unavailable' ? 'Kod bulunamadı ya da süresi geçti.' : 'Bağlantı kurulamadı.';
-      shovPhase('error', { msg });
-    });
-  });
-  peer.on('error', err => {
-    if (shAborted) return;
-    const msg = err && err.type === 'peer-unavailable' ? 'Kod bulunamadı ya da süresi geçti.' : 'ShufflerShare şu an bu cihazda kullanılamıyor.';
-    shovPhase('error', { msg });
-  });
-  shCleanup = () => { try { peer.destroy(); } catch (e) {} shPeer = null; };
 }
 
 /* ---------- olaylar ---------- */
@@ -1880,9 +1911,14 @@ window.addEventListener('drop', async e => {
 });
 
 /* ---------- başlangıç ---------- */
+/* PWA: ana ekrana eklenince gerçek bir uygulama gibi açılsın ve çevrimdışı da çalışsın diye
+   service worker'ı kaydet (sayfanın kendisini ve yazı tiplerini önbelleğe alır). */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
 (async function init() {
   let v = 80; try { const s = localStorage.getItem('shuffler.vol'); if (s != null) v = Math.max(0, Math.min(100, +s || 0)); } catch (e) {}
-  vol.value = v; vol.style.setProperty('--p', v + '%'); aud.volume = v / 100;
+  vol.value = v; vol.style.setProperty('--p', v + '%'); masterVol = v / 100; aud.volume = masterVol;
   await DB.init();
   try {
     const [tr, cv, ls] = await Promise.all([DB.all('tracks'), DB.all('covers'), DB.all('lists')]);
